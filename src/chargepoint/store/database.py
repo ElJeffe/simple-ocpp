@@ -3,6 +3,7 @@
 
 """The SQLite database: connection, schema and the data directory."""
 
+import logging
 import sqlite3
 import tempfile
 from collections.abc import Generator
@@ -122,8 +123,44 @@ def db() -> Generator[sqlite3.Connection]:
 
 
 def init_db() -> None:
+  """Creates the tables, and adds columns that a newer version brought.
+
+  This is the only upgrade there is: a column added to SCHEMA needs a
+  default, so the rows already there get it. Nothing is ever renamed or
+  removed; a column that is no longer used just stays.
+  """
   with db() as conn:
     conn.executescript(SCHEMA)
+    add_missing_columns(conn)
+
+
+def add_missing_columns(conn: sqlite3.Connection) -> None:
+  with closing(sqlite3.connect(":memory:")) as wanted:
+    wanted.executescript(SCHEMA)
+    tables = [name for (name,) in wanted.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table'"
+        " AND name NOT LIKE 'sqlite_%'"
+    )]
+    for table in tables:
+      have = {row[1] for row in conn.execute(f'PRAGMA table_info("{table}")')}
+      for _, name, kind, not_null, default, pk in wanted.execute(
+          f'PRAGMA table_info("{table}")'
+      ):
+        if name in have:
+          continue
+        if pk or (not_null and default is None):
+          raise SystemExit(
+              f"The database {DB_FILE} is missing column {table}.{name}, which"
+              " can't be added to existing rows. Move the database away to start"
+              " with an empty one."
+          )
+        definition = f'"{name}" {kind}'
+        if not_null:
+          definition += " NOT NULL"
+        if default is not None:
+          definition += f" DEFAULT {default}"
+        conn.execute(f'ALTER TABLE "{table}" ADD COLUMN {definition}')
+        logging.info(f"Database upgraded: added column {table}.{name}")
 
 
 def backup(target: Path) -> None:

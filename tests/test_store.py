@@ -118,6 +118,33 @@ def test_init_db_keeps_existing_data():
   assert store.tags["ABC"]["name"] == "Car"
 
 
+def test_init_db_adds_columns_missing_from_an_older_database(caplog):
+  store.get_state("A").name = "Garage"
+  store.save_registry()
+  with store.db() as conn:  # as written by a version without the column
+    conn.execute("ALTER TABLE chargers DROP COLUMN authorize_all")
+  caplog.set_level("INFO")
+  store.init_db()
+  assert "added column chargers.authorize_all" in caplog.text
+  store.registry.clear()
+  store.load_registry()
+  assert (store.registry["A"].name, store.registry["A"].authorize_all) == ("Garage", False)
+  store.init_db()  # nothing left to add
+  assert caplog.text.count("added column") == 1
+
+
+def test_init_db_refuses_a_column_it_cannot_add(monkeypatch):
+  schema = store.database.SCHEMA.replace(
+      "  authorize_all  INTEGER NOT NULL DEFAULT 0,", "  authorize_all  INTEGER NOT NULL,"
+  )
+  assert schema != store.database.SCHEMA
+  with store.db() as conn:
+    conn.execute("ALTER TABLE chargers DROP COLUMN authorize_all")
+  monkeypatch.setattr(store.database, "SCHEMA", schema)
+  with pytest.raises(SystemExit, match="chargers.authorize_all"):
+    store.init_db()
+
+
 def test_failed_write_leaves_cache_unchanged(monkeypatch, tmp_path):
   store.add_tag("abc", "Car")
   monkeypatch.setattr(store.database, "DB_FILE", tmp_path / "missing" / "x.db")
