@@ -67,13 +67,15 @@ TOGGLE_COOLDOWN = 5.0
 connected_chargers: dict[str, "ChargePoint"] = {}  # id -> live connection
 
 
-def id_tag_info(id_tag: str) -> datatypes.IdTagInfo:
+def id_tag_info(id_tag: str, authorize_all: bool = False) -> datatypes.IdTagInfo:
   """The authorization answer for a tag, including its group.
 
   The charger remembers the parentIdTag of the tag that started a session,
-  and per OCPP 1.6 lets any tag with the same parentIdTag stop it.
+  and per OCPP 1.6 lets any tag with the same parentIdTag stop it. With
+  authorize_all, every tag is accepted; registered ones keep their group.
   """
-  return datatypes.IdTagInfo(status=tag_status(id_tag), parent_id_tag=tag_parent(id_tag))
+  status = AuthorizationStatus.accepted if authorize_all else tag_status(id_tag)
+  return datatypes.IdTagInfo(status=status, parent_id_tag=tag_parent(id_tag))
 
 
 def clear_charger_caches() -> None:
@@ -274,8 +276,10 @@ class ChargePoint(cp):
     logging.debug(f"[{self.id}] Authorizing RFID: {id_tag}")
     self.touch()
     self.record_rfid(id_tag)
-    info = id_tag_info(id_tag)
+    info = id_tag_info(id_tag, self.state.authorize_all)
     group = f" (group {info.parent_id_tag})" if info.parent_id_tag else ""
+    if self.state.authorize_all and tag_status(id_tag) != AuthorizationStatus.accepted:
+      group += " (authorize all)"
     level = logging.INFO if info.status == AuthorizationStatus.accepted else logging.WARNING
     logging.log(level, f"[{self.id}] RFID {id_tag}: {info.status.value}{group}")
     if (info.status == AuthorizationStatus.accepted and self.state.cable_lock
@@ -301,7 +305,7 @@ class ChargePoint(cp):
     self.record_rfid(id_tag)
 
     record_energy(self.id, connector_id, meter_start, at=timestamp)
-    info = id_tag_info(id_tag)
+    info = id_tag_info(id_tag, self.state.authorize_all)
     status = info.status
     transaction_id = find_started_session(
         self.id, connector_id, id_tag, meter_start, timestamp
@@ -363,12 +367,17 @@ class ChargePoint(cp):
     # The session has ended either way; this only refreshes the charger's
     # cached information about the tag. No tag, no idTagInfo.
     return call_result.StopTransaction(
-        id_tag_info=id_tag_info(id_tag) if id_tag else None
+        id_tag_info=id_tag_info(id_tag, self.state.authorize_all) if id_tag else None
     )
 
   async def apply_settings_after_boot(self) -> None:
     """The cable lock is set elsewhere: see lock_after_connect and on_cable_plugged_in."""
     await asyncio.sleep(2)  # Give the charger a moment to finish boot sequence
+    if self.state.authorize_all:  # the server stays out of sessions
+      return
+    await self.stop_on_invalid_id()
+
+  async def stop_on_invalid_id(self) -> None:
     try:
       # Make the charger end a session itself when we reject its tag.
       response = await self.request(
@@ -583,6 +592,27 @@ def set_cable_lock_enabled(cp_id: str, enabled: bool) -> None:
     asyncio.create_task(
         charger.sync_lock_state() if enabled else charger.release_lock_setting()
     )
+
+
+def set_authorize_all(cp_id: str, enabled: bool) -> None:
+  """Turns "Authorize all" on or off for a charger.
+
+  Either way the charger forgets the answers it cached: refused cards must
+  work after turning it on, and unknown cards must stop working after turning
+  it off. Turning it off also restores StopTransactionOnInvalidId, which is
+  otherwise only sent at boot.
+  """
+  s = get_state(cp_id)
+  if s.authorize_all == enabled:
+    return
+  s.authorize_all = enabled
+  save_registry()
+  logging.info(f"[{cp_id}] Authorize all {'enabled' if enabled else 'disabled'}")
+  charger = connected_chargers.get(cp_id)
+  if charger is not None:
+    asyncio.create_task(charger.clear_auth_cache())
+    if not enabled:
+      asyncio.create_task(charger.stop_on_invalid_id())
 
 
 async def on_connect(websocket: websockets.ServerConnection) -> None:
