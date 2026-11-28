@@ -328,8 +328,8 @@ function card(c) {
       <div>
         <div class="name-row">
           <div class="name">${esc(chargerName(c))}</div>
-          <button class="small secondary" data-rename="${esc(c.id)}" data-name="${esc(c.name)}"
-            aria-label="Rename ${esc(chargerName(c))}">Rename</button>
+          <a class="button-link small" href="/charger?id=${encodeURIComponent(c.id)}"
+            aria-label="Settings of ${esc(chargerName(c))}">Settings</a>
         </div>
         ${c.name ? `<div class="sub">ID: <code>${esc(c.id)}</code></div>` : ""}
         <div class="sub">${esc([c.vendor, c.model].filter(Boolean).join(" · ") || "Unknown model")}</div>
@@ -340,6 +340,7 @@ function card(c) {
       ${connectorRows(c)}
       <dt>Last seen</dt><dd>${ago(c.last_seen)}</dd>
       <dt>Last RFID</dt><dd>${rfidInfo(c)}</dd>
+      ${c.authorize_all ? `<dt>Cards</dt><dd><span class="pill warn" title="Authorize all cards is on in this charger's settings">All authorized</span></dd>` : ""}
     </dl>
     ${liveSessions(c)}
     ${c.cable_lock ? `<div class="lockrow">
@@ -350,15 +351,7 @@ function card(c) {
         data-action="${action}" ${busy ? 'disabled aria-busy="true"' : ""}>
         ${busy ? "Working…" : action === "lock" ? "Lock" : "Unlock"}
       </button>
-    </div>
-    <label class="toggle">
-      <input type="checkbox" data-plugin-lock="${esc(c.id)}" ${c.lock_on_plugin ? "checked" : ""}>
-      Lock cable when plugged in
-    </label>` : ""}
-    <label class="toggle" title="Every card may charge, also unknown and blocked ones. Sessions are still recorded, but the server never stops one.">
-      <input type="checkbox" data-authorize-all="${esc(c.id)}" ${c.authorize_all ? "checked" : ""}>
-      Authorize all cards
-    </label>
+    </div>` : ""}
     <div class="msg">${esc(msg)}</div>
     ${c.connected ? "" : `<div class="remove-row">
       <button class="small danger" data-remove="${esc(c.id)}" data-label="${esc(chargerName(c))}">Remove charger</button></div>`}
@@ -435,20 +428,6 @@ $("list")?.addEventListener("click", async e => {
   }
 });
 
-$("list")?.addEventListener("click", async e => {
-  const btn = e.target.closest("button[data-rename]");
-  if (!btn) return;
-  const id = btn.dataset.rename;
-  const name = prompt(`Name for charger ${id} (leave empty to show its ID):`, btn.dataset.name);
-  if (name === null) return;
-  try {
-    await api("POST", `/api/chargers/${encodeURIComponent(id)}`, { name });
-  } catch (err) {
-    alert("Not renamed: " + err.message);
-  }
-  refresh();
-});
-
 // Removing an offline charger: the dialog asks whether to keep its history.
 $("list")?.addEventListener("click", e => {
   const btn = e.target.closest("button[data-remove]");
@@ -467,20 +446,6 @@ $("remove-dialog")?.addEventListener("close", async e => {
     await api("DELETE", `/api/chargers/${encodeURIComponent(id)}?delete_history=${choice === "delete"}`);
   } catch (err) {
     alert("Not removed: " + err.message);
-  }
-  refresh();
-});
-
-$("list")?.addEventListener("change", async e => {
-  const { pluginLock, authorizeAll } = e.target.dataset;
-  const id = pluginLock ?? authorizeAll;
-  if (id === undefined) return;
-  const change = pluginLock !== undefined
-    ? { lock_on_plugin: e.target.checked } : { authorize_all: e.target.checked };
-  try {
-    await api("POST", `/api/chargers/${encodeURIComponent(id)}`, change);
-  } catch (err) {
-    alert("Failed: " + err.message);
   }
   refresh();
 });

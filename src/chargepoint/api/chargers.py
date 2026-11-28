@@ -25,6 +25,8 @@ class ChargerUpdate(Model):
   lock_on_plugin: bool | None = None
   cable_lock: bool | None = None  # False turns off every cable lock feature
   authorize_all: bool | None = None  # accept every card; never stop a session
+  # Seconds after a boot before StopTransactionOnInvalidId is sent.
+  boot_config_delay: float | None = Field(None, ge=0, le=300)
   name: str | None = Field(None, max_length=40)  # "" goes back to showing the id
 
 
@@ -108,6 +110,8 @@ async def update_charger(cp_id: str, body: ChargerUpdate) -> store.ChargerJSON:
     set_cable_lock_enabled(cp_id, body.cable_lock)
   if body.authorize_all is not None:
     set_authorize_all(cp_id, body.authorize_all)
+  if body.boot_config_delay is not None:
+    s.boot_config_delay = body.boot_config_delay
   if body.name is not None:
     check_name(body.name, s)
     if body.name != s.name:

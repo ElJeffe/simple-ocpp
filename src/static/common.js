@@ -11,7 +11,8 @@ const PAGES = [
 
 async function renderNav() {
   if (document.body.dataset.nav === "none") return;
-  const here = location.pathname.replace(/\/index\.html$/, "/");
+  // A charger's settings page belongs to the Chargers page.
+  const here = location.pathname.replace(/\/index\.html$/, "/").replace(/^\/charger$/, "/");
   document.body.insertAdjacentHTML("afterbegin", `<nav class="topnav" aria-label="Pages"><div>
     <span class="brand">simple-ocpp</span>
     ${PAGES.map(([href, label]) =>
