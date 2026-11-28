@@ -36,6 +36,7 @@ class ChargerJSON(TypedDict):
   lock_on_plugin: bool
   cable_lock: bool
   authorize_all: bool
+  boot_config_delay: float
   lock_config: LockConfig
   lock_busy: bool
   last_message: str
@@ -60,6 +61,7 @@ class ChargerState:
   cable_lock: bool = False  # off (e.g. a fixed cable): all lock features are off
   lock_release_pending: bool = False  # cable lock turned off; charger not told yet
   authorize_all: bool = False  # accept every card; the server never stops a session
+  boot_config_delay: float = 2.0  # seconds after a boot before changing configuration
   lock_config: LockConfig = "unknown"  # as reported by the charger
   lock_busy: bool = False
   last_message: str = ""
@@ -82,6 +84,7 @@ class ChargerState:
         "lock_on_plugin": self.lock_on_plugin,
         "cable_lock": self.cable_lock,
         "authorize_all": self.authorize_all,
+        "boot_config_delay": self.boot_config_delay,
         "lock_config": self.lock_config,
         "lock_busy": self.lock_busy,
         "last_message": self.last_message,
@@ -111,6 +114,7 @@ def load_registry() -> None:
         cable_lock=bool(row["cable_lock"]),
         lock_release_pending=bool(row["lock_release_pending"]),
         authorize_all=bool(row["authorize_all"]),
+        boot_config_delay=float(row["boot_config_delay"]),
         vendor=row["vendor"],
         model=row["model"],
         serial_number=row["serial_number"],
@@ -123,7 +127,7 @@ def load_registry() -> None:
 def save_registry() -> None:
   rows = [
       (s.id, s.name, s.desired_locked, s.lock_on_plugin, s.cable_lock,
-       s.lock_release_pending, s.authorize_all, s.vendor, s.model, s.serial_number, s.last_seen,
+       s.lock_release_pending, s.authorize_all, s.boot_config_delay, s.vendor, s.model, s.serial_number, s.last_seen,
        s.last_rfid, s.last_rfid_at)
       for s in registry.values()
   ]
@@ -131,9 +135,9 @@ def save_registry() -> None:
     with db() as conn:
       conn.executemany(
           "INSERT OR REPLACE INTO chargers (id, name, desired_locked, lock_on_plugin,"
-          " cable_lock, lock_release_pending, authorize_all,"
+          " cable_lock, lock_release_pending, authorize_all, boot_config_delay,"
           " vendor, model, serial_number, last_seen, last_rfid, last_rfid_at)"
-          " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           rows,
       )
   except sqlite3.Error as e:

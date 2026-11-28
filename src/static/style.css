@@ -123,6 +123,12 @@ details.table-view table { margin-top: 8px; }
 .panel { max-width: 1100px; margin: 0 auto; padding: 12px 20px 28px; }
 .panel > div { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
 .panel p { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width: 70ch; }
+.panel h3 { font-size: 15px; margin: 22px 0 10px; }
+.panel h3:first-child { margin-top: 0; }
+.panel details.help { margin: 4px 0 14px; font-size: 13px; }
+.panel .toggle + details.help { margin-left: 24px; }  /* lined up with the checkbox text */
+.panel details.help summary { color: var(--accent); cursor: pointer; width: fit-content; font-size: 12px; }
+.panel details.help p { margin: 6px 0 0; font-size: 13px; }
 .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 18px; margin-bottom: 14px; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .fields.stacked { grid-template-columns: minmax(0, 242px); }
@@ -151,6 +157,7 @@ td input[type=number] { width: 9em; }
 a.button-link { display: inline-block; font-weight: 600; font-size: 13px; padding: 4px 12px;
   border-radius: 6px; border: 1px solid var(--accent); color: var(--accent); text-decoration: none; white-space: nowrap; }
 a.button-link:hover { background: var(--idle-bg); }
+a.button-link.small { font-size: 12px; padding: 3px 10px; }
 a.button-link:not([href]) { opacity: .5; cursor: not-allowed; background: transparent; }
 .filter-summary { margin-left: auto; font-size: 14px; color: var(--muted); }
 .filter-summary b { color: var(--text); font-weight: 600; }

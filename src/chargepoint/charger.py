@@ -372,7 +372,8 @@ class ChargePoint(cp):
 
   async def apply_settings_after_boot(self) -> None:
     """The cable lock is set elsewhere: see lock_after_connect and on_cable_plugged_in."""
-    await asyncio.sleep(2)  # Give the charger a moment to finish boot sequence
+    # Give the charger time to finish booting; some need longer (settings page).
+    await asyncio.sleep(self.state.boot_config_delay)
     if self.state.authorize_all:  # the server stays out of sessions
       return
     await self.stop_on_invalid_id()

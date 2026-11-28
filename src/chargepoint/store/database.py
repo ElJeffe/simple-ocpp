@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS chargers (
   lock_on_plugin INTEGER NOT NULL DEFAULT 1,
   cable_lock     INTEGER NOT NULL DEFAULT 0,  -- 0: never touch the cable lock
   authorize_all  INTEGER NOT NULL DEFAULT 0,  -- 1: accept every card, never stop
+  boot_config_delay REAL NOT NULL DEFAULT 2,  -- seconds after boot before configuring
   lock_release_pending INTEGER NOT NULL DEFAULT 0,  -- still to tell the charger
   vendor         TEXT NOT NULL DEFAULT '',
   model          TEXT NOT NULL DEFAULT '',

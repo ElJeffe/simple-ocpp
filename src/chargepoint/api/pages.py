@@ -29,6 +29,7 @@ STATIC_PAGES = {
     "/prices": "prices.html",
     "/logs": "logs.html",
     "/settings": "settings.html",
+    "/charger": "charger.html",  # one charger's settings: /charger?id=<id>
     "/login": "login.html",
     "/style.css": "style.css",
     "/common.js": "common.js",

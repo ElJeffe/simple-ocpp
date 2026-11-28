@@ -1,0 +1,193 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Jef Steelant -->
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Charger settings</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/common.js"></script>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="title">Charger settings</h1>
+    <div class="sub" id="identity"></div>
+  </div>
+  <a class="button-link" href="/">Back to chargers</a>
+</header>
+<div id="missing" hidden class="panel"><div>
+  <p>There is no charger with this ID. It may have been removed.</p>
+</div></div>
+
+<div id="content" hidden>
+<div class="section-head"><h2>Settings</h2></div>
+<section class="panel"><div>
+  <form id="charger-form">
+    <div class="fields stacked">
+      <label class="field"><span>Name</span>
+        <input type="text" name="name" maxlength="40"></label>
+    </div>
+
+    <h3>Cards</h3>
+    <label class="toggle"><input type="checkbox" name="authorize_all"> Authorize all cards</label>
+    <details class="help"><summary>About this</summary>
+      <p>Every card may charge, also unknown, blocked and ignored ones, and this server never
+      stops a session or tells the charger to stop one. Sessions are still recorded. Turning it off makes
+      the charger forget the cards it accepted, so unknown cards are refused again at once.</p>
+    </details>
+
+    <h3>Cable lock</h3>
+    <label class="toggle"><input type="checkbox" name="cable_lock"> Cable lock</label>
+    <details class="help"><summary>About this</summary>
+      <p>Turn this on for a charger with a socket, where the charging cable can be removed, and
+      off for one with a fixed cable. When on, the <a href="/">Chargers</a> page has the
+      <b>Lock / Unlock</b> button, and the <a href="/tags">Tags</a> page has a <b>Toggle lock</b> checkbox
+      per card: presenting an authorized card with that box ticked unlocks a locked cable and locks an
+      unlocked one, but only while every connector reports Available, and only if the charger sends the
+      card to this server. When off, this server never locks or unlocks the cable; turning it off tells the
+      charger to release the cable the next time the car is unplugged, without interrupting charging.</p>
+    </details>
+    <label class="toggle"><input type="checkbox" name="lock_on_plugin"> Lock cable when plugged in</label>
+    <details class="help"><summary>About this</summary>
+      <p>Locks the cable each time one is plugged in and each time the charger connects.
+      Untick it for chargers that don't support changing their configuration.</p>
+    </details>
+
+    <h3>After a boot</h3>
+    <div class="fields stacked">
+      <label class="field"><span>Wait (seconds, 0 to 300)</span>
+        <input type="number" name="boot_config_delay" min="0" max="300" step="any" required></label>
+    </div>
+    <details class="help"><summary>About this</summary>
+      <p>After a boot, this server tells the charger to end a session itself when its card is refused
+      (<code>StopTransactionOnInvalidId</code>). It waits a moment first, so the charger can finish starting
+      up. If the charger rejects or misses that request right after booting, give it more time. Nothing is
+      sent while <b>Authorize all cards</b> is on.</p>
+    </details>
+
+    <div class="actions-row"><button type="submit">Save</button><span class="msg" id="form-msg" role="status"></span></div>
+  </form>
+</div></section>
+
+<div class="section-head"><h2>Initial energy</h2></div>
+<section class="panel"><div>
+  <details class="help"><summary>About this</summary>
+      <p>If you know this charger's total energy reading from before it was connected here (on its display or
+    in its app), enter it with the date you read it. The energy used between that date and the first
+    reading this server receives is then included in the charts and totals. For chargers with more than
+    one connector, it applies to the lowest-numbered connector.</p>
+  </details>
+  <form id="initial-form">
+    <div class="fields">
+      <label class="field"><span>Date read</span><input type="date" name="day" required></label>
+      <label class="field"><span>Total energy (kWh)</span>
+        <input type="number" name="kwh" min="0" step="0.001" required></label>
+    </div>
+    <div class="actions-row">
+      <button type="submit">Save</button>
+      <button type="button" class="danger" id="initial-clear">Clear</button>
+      <span class="msg" id="initial-msg" role="status"></span>
+    </div>
+  </form>
+</div></section>
+</div>
+
+<script>
+const chargerId = new URLSearchParams(location.search).get("id") ?? "";
+const chargerPath = `/api/chargers/${encodeURIComponent(chargerId)}`;
+const form = document.getElementById("charger-form");
+const initialForm = document.getElementById("initial-form");
+
+function renderCharger(c) {
+  document.title = `${chargerName(c)} settings`;
+  document.getElementById("title").textContent = `${chargerName(c)} settings`;
+  const details = [c.vendor, c.model].filter(Boolean).join(" · ");
+  document.getElementById("identity").innerHTML = [
+    `ID: <code>${esc(c.id)}</code>`, esc(details), c.serial_number ? `Serial number: ${esc(c.serial_number)}` : "",
+  ].filter(Boolean).join(" · ");
+  const f = form.elements;
+  f.name.value = c.name;
+  f.name.placeholder = `${c.id} (the ID is shown when empty)`;
+  f.authorize_all.checked = c.authorize_all;
+  f.cable_lock.checked = c.cable_lock;
+  f.lock_on_plugin.checked = c.lock_on_plugin;
+  f.boot_config_delay.value = c.boot_config_delay;
+  updateLockOnPlugin();
+}
+
+// "Lock cable when plugged in" only means something with the cable lock on.
+function updateLockOnPlugin() {
+  form.elements.lock_on_plugin.disabled = !form.elements.cable_lock.checked;
+}
+form.elements.cable_lock.addEventListener("change", updateLockOnPlugin);
+
+form.addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = form.elements, msg = document.getElementById("form-msg");
+  try {
+    renderCharger(await api("POST", chargerPath, {
+      name: f.name.value.trim(),
+      authorize_all: f.authorize_all.checked,
+      cable_lock: f.cable_lock.checked,
+      lock_on_plugin: f.lock_on_plugin.checked,
+      boot_config_delay: Number(f.boot_config_delay.value),
+    }));
+    msg.textContent = "Saved.";
+  } catch (err) {
+    msg.textContent = "Not saved: " + err.message;
+  }
+});
+
+function renderInitial(value) {
+  initialForm.elements.day.max = new Date().toLocaleDateString("sv");  // YYYY-MM-DD, local time
+  initialForm.elements.day.value = value?.day ?? "";
+  initialForm.elements.kwh.value = value ? value.energy_wh / 1000 : "";
+  document.getElementById("initial-clear").disabled = !value;
+}
+
+initialForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = initialForm.elements, msg = document.getElementById("initial-msg");
+  try {
+    renderInitial(await api("POST", `${chargerPath}/initial-energy`,
+      { day: f.day.value, energy_wh: Number(f.kwh.value) * 1000 }));
+    msg.textContent = "Saved.";
+  } catch (err) {
+    msg.textContent = "Not saved: " + err.message;
+  }
+});
+
+document.getElementById("initial-clear").addEventListener("click", async () => {
+  const msg = document.getElementById("initial-msg");
+  if (!confirm("Clear the initial energy of this charger?")) return;
+  try {
+    await api("DELETE", `${chargerPath}/initial-energy`);
+    renderInitial(null);
+    msg.textContent = "Cleared.";
+  } catch (err) {
+    msg.textContent = "Not cleared: " + err.message;
+  }
+});
+
+(async () => {
+  try {
+    await localisationReady;
+    const [chargers, initial] = await Promise.all([api("GET", "/api/chargers"), api("GET", "/api/initial-energy")]);
+    const charger = chargers.find(c => c.id === chargerId);
+    if (!charger) {
+      document.getElementById("missing").hidden = false;
+      return;
+    }
+    renderCharger(charger);
+    renderInitial(initial[chargerId]);
+    document.getElementById("content").hidden = false;
+  } catch (err) {
+    document.body.insertAdjacentHTML("beforeend", `<div class="note warn">Could not load the settings: ${esc(err.message)}</div>`);
+  }
+})();
+</script>
+</body>
+</html>

@@ -13,7 +13,7 @@ Everything is stored in one SQLite file. Apart from a few Python packages, nothi
 - **Charge sessions**: who charged where, when, for how long and how much energy, including refused attempts. You can page through them and filter by period.
 - **Energy**: a daily log of each charger's meter, with charts per day, month, quarter and year.
 - **Costs and export**: electricity prices that can change over time give every session and period a cost. Sessions and energy can be downloaded as CSV, and energy also as a PDF report.
-- **Settings page**: password, listening addresses and ports, cable lock per charger, and a charger's meter reading from before it was connected here.
+- **Settings**: password, listening addresses and ports, and localisation. Each charger has its own settings page for its name, cable lock, authorizing all cards, and its meter reading from before it was connected here.
 
 ## Screenshots
 
@@ -232,14 +232,13 @@ In the charger's OCPP settings (usually in its installer app or local web page),
 Open `http://<server-address>:8090`. The navigation bar at the top has seven pages:
 
 - **Chargers**: a card per charger.
-  - **Rename**: gives the charger a friendly name, shown instead of its ID on every page. Names are unique, and leaving the name empty shows the ID again. The Logs page keeps using the ID.
+  - **Settings**: opens the charger's own settings page. See [Charger settings](#charger-settings).
   - **Lock / Unlock**: changes the cable lock. Unlock also releases a cable that is currently held.
-  - **Lock cable when plugged in**: when ticked, the cable is locked each time one is plugged in and each time the charger connects. Untick it for chargers or simulators that don't support changing their configuration.
   - **Last RFID**: the last card presented. Click **Register** next to an unknown card to allow it, or **Ignore** to stop showing it here, for example a bank card someone holds against the reader. An ignored card is still refused.
-  - **Authorize all cards**: off by default. When ticked, every card may charge on this charger, also unknown, blocked and ignored ones, and the server never stops a session or tells the charger to stop one. Sessions are still recorded with their card, energy and cost. Unticking it makes the charger forget the cards it accepted, so unknown cards are refused again at once.
+  - **Cards: All authorized**: shown while **Authorize all cards** is on for the charger.
   - **Session in progress**: while a car is charging, the card shows who is charging, how long the session has been running, the energy and cost so far, and the current power. Energy and power are unknown while the charger is offline.
   - **Remove charger** (offline chargers only): removes the charger, either keeping its sessions and energy history (they still count in the totals) or deleting them.
-- **Tags**: the registered cards. Rename, authorize, block or remove them, and pick each card's group. While any charger has **Cable lock** on in Settings, each card also has a **Toggle lock** checkbox. Below that, add and delete groups. Deleting a group leaves its cards without a group. At the bottom, the ignored cards: register one, or stop ignoring it so it shows up again when presented.
+- **Tags**: the registered cards. Rename, authorize, block or remove them, and pick each card's group. While any charger has **Cable lock** on in its settings, each card also has a **Toggle lock** checkbox. Below that, add and delete groups. Deleting a group leaves its cards without a group. At the bottom, the ignored cards: register one, or stop ignoring it so it shows up again when presented.
 - **Energy**: energy used per day (one month at a time), per month or quarter (one year at a time) or per year, for all chargers or one. Hover a bar for its value. The table below the chart lists every entry. With a price set, costs are shown next to the energy, and the table also shows the price per kWh, averaged over the row if the price changed during it. **Download CSV** and **Download PDF** below the table save the rows ticked in it, which is all of them by default. The PDF is a printable report with a total of those rows. It identifies a charger by the make, model and serial number it reports (or its ID), not its friendly name. The checkbox in the table header selects or clears all rows.
 - **Sessions**: 20 sessions per page, newest first, with a period filter (today, last 7 days, this month, last month, this year, or a custom range). Ended sessions that used no energy, such as refused ones, are hidden unless **Show sessions without energy** is ticked; sessions in progress always show. Above the table are the number of sessions, their energy and their cost for the whole filter. **Download CSV** saves all sessions in the filter, not just the page shown, with both the charger's ID and its name. A session whose stop never arrived (for example because the charger rebooted) is ended automatically when a new session starts on that connector or the charger boots. It is shown as "no stop received", with estimated energy. If the stop still arrives later, it replaces the estimate. If the charger keeps reporting meter values for that session, as some chargers do after a boot, the session is reopened.
 - **Prices**: the electricity price per kWh, used for all costs.
@@ -258,7 +257,7 @@ Once a day, the server logs each meter's total reading. During the day, the row 
 
 - Days the server wasn't running are counted on the next day it ran.
 - A meter reading that goes down (meter replaced or reset) counts as zero.
-- Energy used before the charger was first connected isn't counted. To include it, enter the charger's meter reading from an earlier date under **Settings → Initial energy**.
+- Energy used before the charger was first connected isn't counted. To include it, enter the charger's meter reading from an earlier date under **Initial energy** on the charger's settings page.
 
 ## Configuration
 
@@ -267,10 +266,8 @@ Most settings are on the **Settings** page and are stored in the database:
 - **Password**: optional. See [Security](#security).
 - **Network**: the address and port for charger connections and for the web interface. Changes take effect when the server restarts: click **Restart server** on the same page. The restart is refused if a new address or port can't be opened, and the page then takes you to the new address. `0.0.0.0` means all IPv4 interfaces, `::` all interfaces, and `127.0.0.1` only this computer.
 - **Localisation**: time format (24-hour or 12-hour), decimal separator and currency sign for all pages. CSV downloads use the separator shown on the page, also with **Browser default**; with a decimal comma, their columns are separated by semicolons.
-- **Cable lock**: on or off per charger, off for a newly connected charger. Turn it on for chargers with a socket and a removable cable. When off, the lock button, **Lock cable when plugged in** and card toggling are gone for that charger, and the server never locks or unlocks its cable. Turning it off tells the charger to release the cable the next time the car is unplugged, without interrupting charging. When on, presenting an authorized card with **Toggle lock** ticked on the Tags page locks or unlocks the cable, but only while every connector reports Available and if the charger sends the card to the server.
-- **Initial energy**: a charger's total meter reading on a given date before it was connected here.
 
-These environment variables override the settings page:
+These environment variables override the network settings:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -281,6 +278,17 @@ These environment variables override the settings page:
 | `OCPP_HTTP_PORT` | `8090` | Port of the web interface |
 
 If you save web interface settings you can't reach, start the server with `OCPP_HTTP_HOST` and `OCPP_HTTP_PORT` to get back in.
+
+### Charger settings
+
+Each charger has its own settings page: click **Settings** on its card on the Chargers page. They are stored in the database:
+
+- **Name**: a friendly name, shown instead of the ID on every page. Names are unique, and leaving the name empty shows the ID again. The Logs page keeps using the ID.
+- **Authorize all cards**: off by default. When on, every card may charge on this charger, also unknown, blocked and ignored ones, and the server never stops a session or tells the charger to stop one. Sessions are still recorded with their card, energy and cost. Turning it off makes the charger forget the cards it accepted, so unknown cards are refused again at once.
+- **Cable lock**: off for a newly connected charger. Turn it on for chargers with a socket and a removable cable. When off, the lock button and card toggling are gone for that charger, and the server never locks or unlocks its cable. Turning it off tells the charger to release the cable the next time the car is unplugged, without interrupting charging. When on, presenting an authorized card with **Toggle lock** ticked on the Tags page locks or unlocks the cable, but only while every connector reports Available and if the charger sends the card to the server.
+- **Lock cable when plugged in** (with Cable lock on): the cable is locked each time one is plugged in and each time the charger connects. Untick it for chargers or simulators that don't support changing their configuration.
+- **After a boot**: how many seconds to wait after the charger boots before telling it to end sessions of refused cards itself (`StopTransactionOnInvalidId`), 2 by default. Give a charger more time if it rejects or misses that request right after booting. Nothing is sent while **Authorize all cards** is on.
+- **Initial energy**: the charger's total meter reading on a given date before it was connected here.
 
 ## Security
 

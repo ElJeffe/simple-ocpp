@@ -283,6 +283,7 @@ async def test_energy_endpoint(client):
 async def test_pages_and_shared_files(client):
   for path, text in (("/tags", "<title>Tags</title>"), ("/energy", "<title>Energy</title>"),
                      ("/sessions", "<title>Sessions</title>"), ("/settings", "<title>Settings</title>"),
+                     ("/charger?id=CP_1", "<title>Charger settings</title>"),
                      ("/style.css", "--accent"), ("/common.js", "function renderNav"),
                      ("/app.js", "async function refresh"), ("/favicon.svg", "<svg")):
     r = await client.get(path)
@@ -920,3 +921,15 @@ async def test_authorize_all_setting(client):
   store.registry.clear()
   store.load_registry()
   assert store.registry["CP_1"].authorize_all  # saved
+
+
+@pytest.mark.parametrize("bad", [-1, 301, "soon"])
+async def test_boot_config_delay_setting(client, bad):
+  store.get_state("CP_1")
+  assert (await client.get("/api/chargers")).json()[0]["boot_config_delay"] == 2.0
+  r = await client.post("/api/chargers/CP_1", json={"boot_config_delay": 10})
+  assert r.json()["boot_config_delay"] == 10.0
+  assert (await client.post("/api/chargers/CP_1", json={"boot_config_delay": bad})).status_code == 422
+  store.registry.clear()
+  store.load_registry()
+  assert store.registry["CP_1"].boot_config_delay == 10.0  # saved

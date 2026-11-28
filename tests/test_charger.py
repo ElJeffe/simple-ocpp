@@ -724,3 +724,22 @@ async def test_turning_authorize_all_off_restores_refusing(charge_point, monkeyp
   ]
   assert (await charge_point.on_authorize(id_tag="x")).id_tag_info.status \
       == AuthorizationStatus.invalid
+
+
+async def test_boot_configuration_waits_the_chargers_delay(charge_point, monkeypatch):
+  waits, sent = [], []
+
+  async def fake_sleep(seconds):
+    waits.append(seconds)
+
+  async def record(payload, result_type):
+    sent.append(payload.key)
+    return result_type(status="Accepted")
+
+  monkeypatch.setattr(charger.asyncio, "sleep", fake_sleep)
+  monkeypatch.setattr(charge_point, "request", record)
+  await charge_point.apply_settings_after_boot()
+  store.get_state("CP_1").boot_config_delay = 12.5
+  await charge_point.apply_settings_after_boot()
+  assert waits == [2.0, 12.5]
+  assert sent == ["StopTransactionOnInvalidId"] * 2
