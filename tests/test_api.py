@@ -910,3 +910,13 @@ async def test_invalid_input_is_not_echoed_back(client):
   assert r.status_code == 422
   assert "xxx" not in r.text
   assert r.json()["detail"][0]["loc"] == ["body", "password"]
+
+
+async def test_authorize_all_setting(client):
+  store.get_state("CP_1")
+  assert (await client.get("/api/chargers")).json()[0]["authorize_all"] is False  # default
+  r = await client.post("/api/chargers/CP_1", json={"authorize_all": True})
+  assert r.json()["authorize_all"] is True
+  store.registry.clear()
+  store.load_registry()
+  assert store.registry["CP_1"].authorize_all  # saved

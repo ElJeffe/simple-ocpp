@@ -355,6 +355,10 @@ function card(c) {
       <input type="checkbox" data-plugin-lock="${esc(c.id)}" ${c.lock_on_plugin ? "checked" : ""}>
       Lock cable when plugged in
     </label>` : ""}
+    <label class="toggle" title="Every card may charge, also unknown and blocked ones. Sessions are still recorded, but the server never stops one.">
+      <input type="checkbox" data-authorize-all="${esc(c.id)}" ${c.authorize_all ? "checked" : ""}>
+      Authorize all cards
+    </label>
     <div class="msg">${esc(msg)}</div>
     ${c.connected ? "" : `<div class="remove-row">
       <button class="small danger" data-remove="${esc(c.id)}" data-label="${esc(chargerName(c))}">Remove charger</button></div>`}
@@ -468,10 +472,13 @@ $("remove-dialog")?.addEventListener("close", async e => {
 });
 
 $("list")?.addEventListener("change", async e => {
-  const id = e.target.dataset.pluginLock;
+  const { pluginLock, authorizeAll } = e.target.dataset;
+  const id = pluginLock ?? authorizeAll;
   if (id === undefined) return;
+  const change = pluginLock !== undefined
+    ? { lock_on_plugin: e.target.checked } : { authorize_all: e.target.checked };
   try {
-    await api("POST", `/api/chargers/${encodeURIComponent(id)}`, { lock_on_plugin: e.target.checked });
+    await api("POST", `/api/chargers/${encodeURIComponent(id)}`, change);
   } catch (err) {
     alert("Failed: " + err.message);
   }
