@@ -172,7 +172,7 @@ Instead of building it yourself, you can use the image published on Docker Hub: 
 Some things work differently in the container:
 
 - **Ports:** inside the container, the server always listens on 9000 (chargers) and 8090 (web interface). Choose other ports on the host with `-p`, e.g. `-p 80:8090`. The network fields on the Settings page are locked for this reason, since changing them would break the port mapping.
-- **Data:** everything is in the volume, so the container can be removed and recreated without losing anything.
+- **Data:** everything is in the volume, so the container can be removed and recreated without losing anything. A newer version adds the columns it needs to an existing database at startup, and logs each one.
   - To use a host directory instead of a named volume, make it writable for the container's user (uid 10001): `sudo chown 10001:10001 /srv/simple-ocpp`.
 - **Stopping:** `docker stop` disconnects chargers cleanly.
 - **Health:** the image has a health check (`docker ps` shows "healthy").
