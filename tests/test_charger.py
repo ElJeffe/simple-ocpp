@@ -673,3 +673,54 @@ async def test_non_finite_meter_values_are_ignored(charge_point, value):
   assert store.registry["CP_1"].connectors[1].get("energy_wh") == 1000
   with store.db() as conn:
     assert conn.execute("SELECT energy_wh FROM energy_readings").fetchone()[0] == 1000
+
+
+async def test_authorize_all_accepts_every_tag_and_never_stops(charge_point, monkeypatch):
+  sent = []
+
+  async def record(payload, result_type):
+    sent.append(type(payload).__name__)
+    return result_type(status="Accepted")
+
+  monkeypatch.setattr(charge_point, "request", record)
+  monkeypatch.setattr(charger.asyncio, "sleep", lambda _: _no_wait())
+  store.get_state("CP_1").authorize_all = True
+  store.add_tag("blocked", authorized=False)
+  store.add_tag("member", parent_id_tag=store.add_group("Family")["name"])
+  for id_tag in ("unknown", "blocked"):
+    assert (await charge_point.on_authorize(id_tag=id_tag)).id_tag_info.status \
+        == AuthorizationStatus.accepted
+  result = await start(charge_point, "unknown")
+  assert result.id_tag_info.status == AuthorizationStatus.accepted
+  stop = await charge_point.on_stop_transaction(
+      meter_stop=10, timestamp="t", transaction_id=result.transaction_id, id_tag="blocked"
+  )
+  assert stop.id_tag_info.status == AuthorizationStatus.accepted
+  info = (await charge_point.on_authorize(id_tag="member")).id_tag_info
+  assert info.parent_id_tag == "Family"  # registered tags keep their group
+  await charge_point.apply_settings_after_boot()
+  await asyncio.sleep(0)
+  assert sent == []  # no RemoteStopTransaction, no StopTransactionOnInvalidId
+  assert store.list_sessions("CP_1")[0]["accepted"]
+
+
+async def test_turning_authorize_all_off_restores_refusing(charge_point, monkeypatch):
+  sent = []
+
+  async def record(payload, result_type):
+    sent.append((type(payload).__name__, getattr(payload, "key", None)))
+    return result_type(status="Accepted")
+
+  monkeypatch.setattr(charge_point, "request", record)
+  charger.connected_chargers["CP_1"] = charge_point
+  charger.set_authorize_all("CP_1", True)
+  await asyncio.sleep(0)
+  assert sent == [("ClearCache", None)]
+  sent.clear()
+  charger.set_authorize_all("CP_1", False)
+  await asyncio.sleep(0)
+  assert sorted(sent, key=str) == [
+      ("ChangeConfiguration", "StopTransactionOnInvalidId"), ("ClearCache", None)
+  ]
+  assert (await charge_point.on_authorize(id_tag="x")).id_tag_info.status \
+      == AuthorizationStatus.invalid
