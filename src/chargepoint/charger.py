@@ -49,6 +49,12 @@ from .store import (
 
 LOCK_KEY = "UnlockConnectorOnEVSideDisconnect"
 
+# SolarEdge ONE EV Pro: in free vend mode it charges without asking the server
+# about the card, so the server can only refuse cards with free vend off.
+# (Named so CodeQL does not take "AuthorizationEnabled" for a credential.)
+FREE_VEND_SETTING = "Cst_FreeVendActive"
+CARD_CHECK_SETTING = "AuthorizationEnabled"
+
 # Connector states in which a cable is plugged in (OCPP 1.6 ChargePointStatus).
 PLUGGED_IN = {"Preparing", "Charging", "SuspendedEV", "SuspendedEVSE", "Finishing"}
 
@@ -76,6 +82,13 @@ def id_tag_info(id_tag: str, authorize_all: bool = False) -> datatypes.IdTagInfo
   """
   status = AuthorizationStatus.accepted if authorize_all else tag_status(id_tag)
   return datatypes.IdTagInfo(status=status, parent_id_tag=tag_parent(id_tag))
+
+
+def has_free_vend(state: ChargerState) -> bool:
+  """Whether the charger is a SolarEdge ONE EV Pro, which has a free vend mode."""
+  def plain(text: str) -> str:
+    return "".join(c for c in text.lower() if c.isalnum())
+  return plain(state.vendor) == "solaredge" and plain(state.model) == "oneevpro"
 
 
 def clear_charger_caches() -> None:
@@ -374,9 +387,39 @@ class ChargePoint(cp):
     """The cable lock is set elsewhere: see lock_after_connect and on_cable_plugged_in."""
     # Give the charger time to finish booting; some need longer (settings page).
     await asyncio.sleep(self.state.boot_config_delay)
+    if has_free_vend(self.state):
+      await self.set_free_vend(self.state.authorize_all)
     if self.state.authorize_all:  # the server stays out of sessions
       return
     await self.stop_on_invalid_id()
+
+  async def apply_authorize_all(self) -> None:
+    """Sends what "Authorize all" changes; see set_authorize_all."""
+    enabled = self.state.authorize_all
+    if has_free_vend(self.state):
+      await self.set_free_vend(enabled)
+    await self.clear_auth_cache()
+    if not enabled:
+      await self.stop_on_invalid_id()
+
+  async def set_free_vend(self, enabled: bool) -> None:
+    """Turns free vend on (charge without a known card) or off (ask the server).
+
+    The charger's own default is free vend on with authorization off, so
+    that is what "Authorize all" puts back.
+    """
+    for name, on in ((FREE_VEND_SETTING, enabled), (CARD_CHECK_SETTING, not enabled)):
+      setting = f"{name}={'true' if on else 'false'}"
+      try:
+        response = await self.request(
+            call.ChangeConfiguration(key=name, value="true" if on else "false"),
+            call_result.ChangeConfiguration,
+        )
+      except Exception as e:
+        logging.warning(f"[{self.id}] Could not set {setting}: {e}")
+        continue
+      level = logging.DEBUG if response.status == ConfigurationStatus.accepted else logging.WARNING
+      logging.log(level, f"[{self.id}] {setting}: {response.status}")
 
   async def stop_on_invalid_id(self) -> None:
     try:
@@ -601,7 +644,8 @@ def set_authorize_all(cp_id: str, enabled: bool) -> None:
   Either way the charger forgets the answers it cached: refused cards must
   work after turning it on, and unknown cards must stop working after turning
   it off. Turning it off also restores StopTransactionOnInvalidId, which is
-  otherwise only sent at boot.
+  otherwise only sent at boot. A SolarEdge ONE EV Pro also gets its free vend
+  mode turned off, or back on.
   """
   s = get_state(cp_id)
   if s.authorize_all == enabled:
@@ -611,9 +655,7 @@ def set_authorize_all(cp_id: str, enabled: bool) -> None:
   logging.info(f"[{cp_id}] Authorize all {'enabled' if enabled else 'disabled'}")
   charger = connected_chargers.get(cp_id)
   if charger is not None:
-    asyncio.create_task(charger.clear_auth_cache())
-    if not enabled:
-      asyncio.create_task(charger.stop_on_invalid_id())
+    asyncio.create_task(charger.apply_authorize_all())
 
 
 async def on_connect(websocket: websockets.ServerConnection) -> None:
