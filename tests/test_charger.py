@@ -743,3 +743,65 @@ async def test_boot_configuration_waits_the_chargers_delay(charge_point, monkeyp
   await charge_point.apply_settings_after_boot()
   assert waits == [2.0, 12.5]
   assert sent == ["StopTransactionOnInvalidId"] * 2
+
+
+@pytest.mark.parametrize("vendor, model, expected", [
+    ("SolarEdge", "One_EV_Pro", True),
+    ("SOLAREDGE", "ONE EV Pro", True),
+    ("SolarEdge", "ONE", False),
+    ("Acme", "One_EV_Pro", False),
+])
+def test_has_free_vend(vendor, model, expected):
+  state = store.get_state("CP_1")
+  state.vendor, state.model = vendor, model
+  assert charger.has_free_vend(state) is expected
+
+
+async def test_solaredge_free_vend_follows_authorize_all(charge_point, monkeypatch):
+  sent = []
+
+  async def record(payload, result_type):
+    sent.append((type(payload).__name__, getattr(payload, "key", None), getattr(payload, "value", None)))
+    return result_type(status="Accepted")
+
+  monkeypatch.setattr(charge_point, "request", record)
+  monkeypatch.setattr(charger.asyncio, "sleep", lambda _: _no_wait())
+  state = store.get_state("CP_1")
+  state.vendor, state.model = "SolarEdge", "One_EV_Pro"
+  refusing = [
+      ("ChangeConfiguration", "Cst_FreeVendActive", "false"),
+      ("ChangeConfiguration", "AuthorizationEnabled", "true"),
+  ]
+  await charge_point.apply_settings_after_boot()
+  assert sent == refusing + [("ChangeConfiguration", "StopTransactionOnInvalidId", "true")]
+  sent.clear()
+  state.authorize_all = True
+  await charge_point.apply_settings_after_boot()
+  assert sent == [
+      ("ChangeConfiguration", "Cst_FreeVendActive", "true"),
+      ("ChangeConfiguration", "AuthorizationEnabled", "false"),
+  ]
+  sent.clear()
+  state.authorize_all = False
+  await charge_point.apply_authorize_all()  # run when the option is switched
+  assert sent == refusing + [
+      ("ClearCache", None, None),
+      ("ChangeConfiguration", "StopTransactionOnInvalidId", "true"),
+  ]
+
+
+async def test_free_vend_failure_does_not_stop_the_rest(charge_point, monkeypatch):
+  sent = []
+
+  async def record(payload, result_type):
+    sent.append(getattr(payload, "key", None))
+    if payload.key == "Cst_FreeVendActive":
+      raise NotSupportedError()
+    return result_type(status="Accepted")
+
+  monkeypatch.setattr(charge_point, "request", record)
+  monkeypatch.setattr(charger.asyncio, "sleep", lambda _: _no_wait())
+  state = store.get_state("CP_1")
+  state.vendor, state.model = "SolarEdge", "One_EV_Pro"
+  await charge_point.apply_settings_after_boot()
+  assert sent == ["Cst_FreeVendActive", "AuthorizationEnabled", "StopTransactionOnInvalidId"]
