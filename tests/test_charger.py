@@ -525,7 +525,8 @@ async def test_turning_cable_lock_on_shows_the_real_state(
 ):
   async def fake_request(payload, result_type):
     return call_result.GetConfiguration(
-        configuration_key=[{"key": charger.LOCK_KEY, "value": value, "readonly": False}]
+        # ocpp annotates configuration_key as list[str], but it carries KeyValue dicts.
+        configuration_key=[{"key": charger.LOCK_KEY, "value": value, "readonly": False}]  # pyright: ignore[reportArgumentType]
     )
 
   monkeypatch.setattr(charge_point, "request", fake_request)

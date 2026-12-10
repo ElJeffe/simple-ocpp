@@ -50,7 +50,8 @@ class SimulatedCharger(ChargePoint):
 
   @on(Action.get_configuration)
   def on_get_configuration(self, key=None):
-    return call_result.GetConfiguration(configuration_key=[
+    # ocpp annotates configuration_key as list[str], but it carries KeyValue dicts.
+    return call_result.GetConfiguration(configuration_key=[  # pyright: ignore[reportArgumentType]
         {"key": k, "readonly": False, "value": v}
         for k, v in self.config.items() if not key or k in key
     ])

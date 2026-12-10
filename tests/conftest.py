@@ -38,8 +38,8 @@ class FakeConnection:
   def __init__(self):
     self.sent = []
 
-  async def send(self, message):
-    self.sent.append(message)
+  async def send(self, payload):
+    self.sent.append(payload)
 
   async def recv(self):
     raise AssertionError("not used in unit tests")

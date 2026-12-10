@@ -7,10 +7,11 @@ import asyncio
 import logging
 import time
 import math
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import unquote
 
 import websockets
+from ocpp.charge_point import WebSocket
 from ocpp.exceptions import OCPPError
 from ocpp.routing import on  # pyright: ignore[reportUnknownVariableType]
 from ocpp.v16 import ChargePoint as cp
@@ -46,6 +47,9 @@ from .store import (
     tag_ignored,
     tag_toggles_lock,
 )
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 LOCK_KEY = "UnlockConnectorOnEVSideDisconnect"
 
@@ -101,7 +105,7 @@ class ChargePoint(cp):
   id: str  # set by the (untyped) ocpp base class
   last_toggle: float = -TOGGLE_COOLDOWN  # time.monotonic() of the last lock toggle
 
-  async def request[R](self, payload: object, result_type: type[R]) -> R:
+  async def request[R](self, payload: DataclassInstance, result_type: type[R]) -> R:
     """Sends a command and returns the charger's typed answer.
 
     Raises OCPPError if the charger answers with an error (for example
@@ -666,7 +670,9 @@ async def on_connect(websocket: websockets.ServerConnection) -> None:
   )
 
   logging.info(f"New charger connected: {charge_point_id}")
-  cp_instance = ChargePoint(charge_point_id, websocket)
+  # ocpp only calls send() positionally, so websockets' ServerConnection works
+  # even though its send() parameter is named differently from the protocol's.
+  cp_instance = ChargePoint(charge_point_id, cast(WebSocket, websocket))
   connected_chargers[charge_point_id] = cp_instance
   state = get_state(charge_point_id)
   state.connected = True
